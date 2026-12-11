@@ -1,0 +1,31 @@
+# Environment & secrets (never commit API keys)
+.env
+.env.*
+!.env.example
+
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Packaging & build
+build/
+dist/
+*.egg-info/
+
+# Local IDE / type-checker config with machine-specific paths
+pyrefly.toml
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
