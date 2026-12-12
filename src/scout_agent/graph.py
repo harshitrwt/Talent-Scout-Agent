@@ -3,8 +3,9 @@ from typing import Any, Literal
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 
+from .config import MAX_RETRIES, MIN_POSTINGS
 from .nodes.intake import clarify_user, intake_and_assess
-from .nodes.search import fetch_postings, plan_search
+from .nodes.search import broaden_search, fetch_postings, plan_search
 from .state import ScoutState
 
 
@@ -13,6 +14,15 @@ def route_after_intake(state: ScoutState) -> Literal["plan_search", "clarify_use
     if state.get("is_clear"):
         return "plan_search"
     return "clarify_user"
+
+
+def route_after_fetch(state: ScoutState) -> Literal["broaden_search", "analyse_batches"]:
+    """Conditional Edge 2: broaden if too few postings and retries remain; else analyse."""
+    postings_count = len(state.get("postings", []))
+    retry_count = state.get("retry_count", 0)
+    if postings_count < MIN_POSTINGS and retry_count < MAX_RETRIES:
+        return "broaden_search"
+    return "analyse_batches"
 
 
 def analyse_batches(state: ScoutState) -> dict[str, Any]:
@@ -54,6 +64,10 @@ def build_graph(checkpointer: Any = None, intake_llm: Any = None, search_llm: An
         "fetch_postings",
         lambda state: fetch_postings(state, llm=search_llm),
     )
+    builder.add_node(
+        "broaden_search",
+        lambda state: broaden_search(state, llm=search_llm),
+    )
     builder.add_node("analyse_batches", analyse_batches)
     builder.add_node("write_brief", write_brief)
 
@@ -68,7 +82,15 @@ def build_graph(checkpointer: Any = None, intake_llm: Any = None, search_llm: An
     )
     builder.add_edge("clarify_user", "intake_and_assess")
     builder.add_edge("plan_search", "fetch_postings")
-    builder.add_edge("fetch_postings", "analyse_batches")
+    builder.add_conditional_edges(
+        "fetch_postings",
+        route_after_fetch,
+        {
+            "broaden_search": "broaden_search",
+            "analyse_batches": "analyse_batches",
+        },
+    )
+    builder.add_edge("broaden_search", "fetch_postings")
     builder.add_edge("analyse_batches", "write_brief")
     builder.add_edge("write_brief", END)
 

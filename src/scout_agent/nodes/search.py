@@ -2,7 +2,7 @@ from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from ..config import get_llm
+from ..config import MAX_RETRIES, MIN_POSTINGS, get_llm
 from ..schemas import JobPosting, SearchPlan
 from ..state import ScoutState
 from ..tools.jobs_api import search_jobs
@@ -136,7 +136,63 @@ def fetch_postings(state: ScoutState, llm: Any = None) -> dict[str, Any]:
         f"(total={len(merged_postings)})."
     )
 
+    retry_count = state.get("retry_count", 0)
+    if len(merged_postings) < MIN_POSTINGS and retry_count >= MAX_RETRIES:
+        notes.append(
+            f"Thin data warning: retries exhausted ({retry_count}/{MAX_RETRIES}) with "
+            f"{len(merged_postings)} postings (< MIN_POSTINGS={MIN_POSTINGS}); "
+            "proceeding to analysis with available data."
+        )
+
     return {
         "postings": merged_postings,
         "run_notes": notes,
+    }
+
+
+_BROADEN_SYSTEM_PROMPT = """You are a talent market research planner relaxing a search that returned too few postings.
+Given the current SearchPlan and retry number, return a broader SearchPlan:
+- Add 1-2 broader or adjacent job title variants (keep existing ones too).
+- Relax location: on retry 1 widen city to state/region or drop location to ""; on retry 2 drop location to "" (all locations/remote).
+- Widen date_range_days (e.g. 30 -> 60 -> 90).
+- Set broadening_note to a concise explanation of what was relaxed.
+"""
+
+
+def broaden_search(state: ScoutState, llm: Any = None) -> dict[str, Any]:
+    """Relax the SearchPlan (titles, location, date range) and increment retry_count."""
+    next_retry = state.get("retry_count", 0) + 1
+    prev_plan = state.get("search_plan") or SearchPlan(
+        title_variants=[state.get("role") or "Engineer"],
+        location=state.get("location") or "",
+    )
+
+    model = llm or get_llm(temperature=0.0)
+    structured_llm = model.with_structured_output(SearchPlan)
+
+    relaxed_plan: SearchPlan = structured_llm.invoke(
+        [
+            SystemMessage(content=_BROADEN_SYSTEM_PROMPT),
+            HumanMessage(
+                content=(
+                    f"Current retry: {next_retry} of {MAX_RETRIES}\n"
+                    f"Role: {state.get('role', '')}\n"
+                    f"Previous plan: {prev_plan.model_dump()}\n"
+                    f"Postings found so far: {len(state.get('postings', []))}"
+                )
+            ),
+        ]
+    )
+
+    note = (
+        f"Broadening search (retry {next_retry}/{MAX_RETRIES}): "
+        f"{relaxed_plan.broadening_note or 'relaxed titles/location/date range'} "
+        f"-> titles={relaxed_plan.title_variants}, location={relaxed_plan.location!r}, "
+        f"date_range_days={relaxed_plan.date_range_days}."
+    )
+
+    return {
+        "search_plan": relaxed_plan,
+        "retry_count": next_retry,
+        "run_notes": [note],
     }
