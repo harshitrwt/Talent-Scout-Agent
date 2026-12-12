@@ -19,8 +19,8 @@ BATCH_SIZE: int = 50
 CONFIDENCE_HIGH_MIN: int = 30   # 30+ postings -> High
 CONFIDENCE_MEDIUM_MIN: int = 10  # 10-29 postings -> Medium; <10 -> Low
 
-# Jobs API configuration
-JOBS_PROVIDER: str = os.getenv("JOBS_PROVIDER", "auto").lower()
+# Jobs API configuration (default to jobicy so Adzuna's limited quota is only used when explicitly requested)
+JOBS_PROVIDER: str = os.getenv("JOBS_PROVIDER", "jobicy").lower()
 ADZUNA_APP_ID: str | None = os.getenv("ADZUNA_APP_ID")
 ADZUNA_APP_KEY: str | None = os.getenv("ADZUNA_APP_KEY")
 ADZUNA_COUNTRY: str = os.getenv("ADZUNA_COUNTRY", "us")
