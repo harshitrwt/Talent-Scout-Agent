@@ -1,7 +1,7 @@
 import operator
 from typing import Annotated, Any, Optional, TypedDict
 
-from schemas import JobPosting, MarketBrief, SearchPlan
+from .schemas import JobPosting, MarketBrief, SearchPlan
 
 
 class ScoutState(TypedDict):
@@ -20,8 +20,10 @@ class ScoutState(TypedDict):
     is_clear: bool
     # 1-3 targeted clarifying questions surfaced when is_clear is False.
     clarifying_questions: list[str]
-    # User's response injected via Command(resume=...) after the HITL pause.
-    clarifying_answers: str | list[str]
+    # User's responses collected across clarification rounds via Command(resume=...).
+    clarifying_answers: list[str]
+    # Number of HITL clarification rounds completed (capped at 2).
+    clarify_rounds: int
 
     # Active search plan (title variants, location, date range, target count).
     search_plan: Optional[SearchPlan]

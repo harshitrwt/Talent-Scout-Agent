@@ -1,5 +1,5 @@
 from typing import Literal, Optional
-# pyrefly: ignore[missing-import]
+
 from pydantic import BaseModel, Field
 
 ConfidenceLevel = Literal["High", "Medium", "Low"]
