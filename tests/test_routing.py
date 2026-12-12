@@ -1,0 +1,149 @@
+from unittest.mock import patch
+
+from langchain_core.messages import AIMessage
+
+from scout_agent.cli import initial_state
+from scout_agent.config import MAX_RETRIES, MIN_POSTINGS
+from scout_agent.graph import build_graph, route_after_fetch, route_after_intake
+from scout_agent.nodes.intake import IntakeAssessment
+from scout_agent.nodes.search import broaden_search, fetch_postings
+from scout_agent.schemas import JobPosting, SearchPlan
+
+
+def _make_posting(idx: int) -> JobPosting:
+    return JobPosting(
+        id=f"job-{idx}",
+        title=f"Role {idx}",
+        company=f"Company {idx}",
+        location="Remote",
+        description="Test description",
+    )
+
+
+def test_route_after_intake_clear_and_vague() -> None:
+    assert route_after_intake({"is_clear": True}) == "plan_search"
+    assert route_after_intake({"is_clear": False}) == "clarify_user"
+
+
+def test_route_after_fetch_broadens_when_too_few_and_retries_left() -> None:
+    few_postings = [_make_posting(i) for i in range(MIN_POSTINGS - 1)]
+    assert route_after_fetch({"postings": few_postings, "retry_count": 0}) == "broaden_search"
+    assert route_after_fetch({"postings": few_postings, "retry_count": MAX_RETRIES - 1}) == "broaden_search"
+
+
+def test_route_after_fetch_proceeds_when_enough_postings() -> None:
+    enough_postings = [_make_posting(i) for i in range(MIN_POSTINGS)]
+    assert route_after_fetch({"postings": enough_postings, "retry_count": 0}) == "analyse_batches"
+
+
+def test_route_after_fetch_proceeds_when_retries_exhausted() -> None:
+    few_postings = [_make_posting(0)]
+    assert route_after_fetch({"postings": few_postings, "retry_count": MAX_RETRIES}) == "analyse_batches"
+
+
+def test_broaden_search_relaxes_plan_and_increments_retry() -> None:
+    class FakeBroadenLLM:
+        def with_structured_output(self, schema):
+            return self
+
+        def invoke(self, messages):
+            return SearchPlan(
+                title_variants=["Data Analyst", "Business Analyst", "BI Analyst"],
+                location="",
+                date_range_days=60,
+                target_count=50,
+                broadening_note="Added BI Analyst and dropped city filter.",
+            )
+
+    state = {
+        "role": "Data Analyst",
+        "retry_count": 0,
+        "postings": [_make_posting(0)],
+        "search_plan": SearchPlan(title_variants=["Data Analyst"], location="Austin, TX"),
+    }
+    out = broaden_search(state, llm=FakeBroadenLLM())
+    assert out["retry_count"] == 1
+    assert out["search_plan"].broadening_note == "Added BI Analyst and dropped city filter."
+    assert out["search_plan"].location == ""
+    assert any("Broadening search (retry 1/2)" in n for n in out["run_notes"])
+
+
+def test_fetch_postings_logs_thin_data_warning_when_retries_exhausted() -> None:
+    class FakeToolLLM:
+        def bind_tools(self, tools):
+            return self
+
+        def invoke(self, messages):
+            return AIMessage(
+                content="",
+                tool_calls=[{"id": "1", "name": "search_jobs", "args": {"title": "Niche", "location": ""}}],
+            )
+
+    class EmptyProvider:
+        def search(self, title, location="", page=1, results_per_page=20):
+            return [_make_posting(1)]
+
+    state = {
+        "search_plan": SearchPlan(title_variants=["Niche"], location=""),
+        "postings": [],
+        "retry_count": MAX_RETRIES,
+    }
+    with patch("scout_agent.tools.jobs_api.get_jobs_provider", return_value=EmptyProvider()):
+        out = fetch_postings(state, llm=FakeToolLLM())
+
+    assert len(out["postings"]) == 1
+    assert any("Thin data warning: retries exhausted" in n for n in out["run_notes"])
+
+
+def test_graph_stops_after_max_retries_on_thin_results() -> None:
+    class FakeIntakeLLM:
+        def with_structured_output(self, schema):
+            return self
+
+        def invoke(self, messages):
+            return IntakeAssessment(role="Niche Role", location="Small Town", is_clear=True)
+
+    class FakeSearchLLM:
+        def with_structured_output(self, schema):
+            return self
+
+        def bind_tools(self, tools):
+            return self
+
+        def invoke(self, messages):
+            # Structured call (plan_search or broaden_search)
+            if len(messages) == 2 and "Previous plan:" in str(messages[1].content):
+                return SearchPlan(
+                    title_variants=["Niche Role", "General Role"],
+                    location="",
+                    date_range_days=60,
+                    broadening_note="Dropped location filter.",
+                )
+            if len(messages) == 2 and "Role:" in str(messages[1].content):
+                return SearchPlan(title_variants=["Niche Role"], location="Small Town")
+            # Tool-calling call (fetch_postings)
+            return AIMessage(
+                content="",
+                tool_calls=[{"id": "1", "name": "search_jobs", "args": {"title": "Niche Role", "location": ""}}],
+            )
+
+    class ThinProvider:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def search(self, title, location="", page=1, results_per_page=20):
+            self.calls += 1
+            return [_make_posting(self.calls)]
+
+    provider = ThinProvider()
+    graph = build_graph(intake_llm=FakeIntakeLLM(), search_llm=FakeSearchLLM())
+    with patch("scout_agent.tools.jobs_api.get_jobs_provider", return_value=provider):
+        result = graph.invoke(
+            initial_state("Niche Role, Small Town"),
+            config={"configurable": {"thread_id": "test-retry-cap"}},
+        )
+
+    assert provider.calls == MAX_RETRIES + 1  # initial fetch + 2 broaden retries
+    assert result["retry_count"] == MAX_RETRIES
+    assert len(result["postings"]) == MAX_RETRIES + 1
+    assert any("Thin data warning: retries exhausted" in n for n in result["run_notes"])
