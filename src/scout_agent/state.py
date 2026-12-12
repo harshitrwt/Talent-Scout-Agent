@@ -4,7 +4,7 @@ from typing import Annotated, Any, Optional, TypedDict
 from .schemas import JobPosting, MarketBrief, SearchPlan
 
 
-class ScoutState(TypedDict):
+class ScoutState(TypedDict, total=False):
     """Typed LangGraph state passed and updated across all nodes."""
 
     # Original hiring request text from the user (kept intact for auditability).
@@ -34,6 +34,8 @@ class ScoutState(TypedDict):
 
     # Per-batch LLM extraction outputs, combined via reducer for >200-posting support.
     batch_analyses: Annotated[list[dict[str, Any]], operator.add]
+    # Aggregated deterministic demand, salary, and merged top-10 skills for brief writing.
+    aggregated_metrics: dict[str, Any]
 
     # Final Pydantic-validated market brief (JSON source of truth).
     brief: Optional[MarketBrief]

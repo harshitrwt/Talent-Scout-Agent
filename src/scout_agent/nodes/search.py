@@ -170,6 +170,7 @@ def broaden_search(state: ScoutState, llm: Any = None) -> dict[str, Any]:
     model = llm or get_llm(temperature=0.0)
     structured_llm = model.with_structured_output(SearchPlan)
 
+    # pyrefly: ignore[bad-assignment]
     relaxed_plan: SearchPlan = structured_llm.invoke(
         [
             SystemMessage(content=_BROADEN_SYSTEM_PROMPT),

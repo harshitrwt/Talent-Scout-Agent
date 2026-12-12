@@ -4,6 +4,8 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 
 from .config import MAX_RETRIES, MIN_POSTINGS
+from .nodes.analyse import analyse_batches
+from .nodes.brief import write_brief
 from .nodes.intake import clarify_user, intake_and_assess
 from .nodes.search import broaden_search, fetch_postings, plan_search
 from .state import ScoutState
@@ -25,29 +27,13 @@ def route_after_fetch(state: ScoutState) -> Literal["broaden_search", "analyse_b
     return "analyse_batches"
 
 
-def analyse_batches(state: ScoutState) -> dict[str, Any]:
-    """Stub: placeholder for batched LLM market analysis."""
-    return {
-        "batch_analyses": [{"stub": True, "posting_count": len(state.get("postings", []))}],
-        "run_notes": ["[Stub] analyse_batches completed (dummy run)."],
-    }
-
-
-def write_brief(state: ScoutState) -> dict[str, Any]:
-    """Stub: placeholder for structured brief generation."""
-    role = state.get("role", "Unknown")
-    location = state.get("location", "Unknown")
-    answers = state.get("clarifying_answers", [])
-    summary = f"[Stub Brief] Role: {role} | Location: {location}"
-    if answers:
-        summary += f" | Clarifications: {answers}"
-    return {
-        "brief_markdown": summary,
-        "run_notes": ["[Stub] write_brief generated dummy markdown."],
-    }
-
-
-def build_graph(checkpointer: Any = None, intake_llm: Any = None, search_llm: Any = None):
+def build_graph(
+    checkpointer: Any = None,
+    intake_llm: Any = None,
+    search_llm: Any = None,
+    analyse_llm: Any = None,
+    brief_llm: Any = None,
+):
     """Assemble and compile the Talent Market Scout StateGraph."""
     builder = StateGraph(ScoutState)
 
@@ -68,8 +54,14 @@ def build_graph(checkpointer: Any = None, intake_llm: Any = None, search_llm: An
         "broaden_search",
         lambda state: broaden_search(state, llm=search_llm),
     )
-    builder.add_node("analyse_batches", analyse_batches)
-    builder.add_node("write_brief", write_brief)
+    builder.add_node(
+        "analyse_batches",
+        lambda state: analyse_batches(state, llm=analyse_llm),
+    )
+    builder.add_node(
+        "write_brief",
+        lambda state: write_brief(state, llm=brief_llm),
+    )
 
     builder.add_edge(START, "intake_and_assess")
     builder.add_conditional_edges(

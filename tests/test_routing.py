@@ -5,9 +5,18 @@ from langchain_core.messages import AIMessage
 from scout_agent.cli import initial_state
 from scout_agent.config import MAX_RETRIES, MIN_POSTINGS
 from scout_agent.graph import build_graph, route_after_fetch, route_after_intake
+from scout_agent.nodes.analyse import BatchSkills, SkillCount
 from scout_agent.nodes.intake import IntakeAssessment
 from scout_agent.nodes.search import broaden_search, fetch_postings
-from scout_agent.schemas import JobPosting, SearchPlan
+from scout_agent.schemas import (
+    HiringOutlook,
+    Insight,
+    JobPosting,
+    MarketBrief,
+    Recommendations,
+    RunNotes,
+    SearchPlan,
+)
 
 
 def _make_posting(idx: int) -> JobPosting:
@@ -21,23 +30,29 @@ def _make_posting(idx: int) -> JobPosting:
 
 
 def test_route_after_intake_clear_and_vague() -> None:
+     # pyrefly: ignore[bad-typed-dict-key]
     assert route_after_intake({"is_clear": True}) == "plan_search"
+     # pyrefly: ignore[bad-typed-dict-key]
     assert route_after_intake({"is_clear": False}) == "clarify_user"
 
 
 def test_route_after_fetch_broadens_when_too_few_and_retries_left() -> None:
     few_postings = [_make_posting(i) for i in range(MIN_POSTINGS - 1)]
+     # pyrefly: ignore[bad-typed-dict-key]
     assert route_after_fetch({"postings": few_postings, "retry_count": 0}) == "broaden_search"
+     # pyrefly: ignore[bad-typed-dict-key]
     assert route_after_fetch({"postings": few_postings, "retry_count": MAX_RETRIES - 1}) == "broaden_search"
 
 
 def test_route_after_fetch_proceeds_when_enough_postings() -> None:
     enough_postings = [_make_posting(i) for i in range(MIN_POSTINGS)]
+     # pyrefly: ignore[bad-typed-dict-key]
     assert route_after_fetch({"postings": enough_postings, "retry_count": 0}) == "analyse_batches"
 
 
 def test_route_after_fetch_proceeds_when_retries_exhausted() -> None:
     few_postings = [_make_posting(0)]
+    # pyrefly: ignore[bad-typed-dict-key]
     assert route_after_fetch({"postings": few_postings, "retry_count": MAX_RETRIES}) == "analyse_batches"
 
 
@@ -61,6 +76,8 @@ def test_broaden_search_relaxes_plan_and_increments_retry() -> None:
         "postings": [_make_posting(0)],
         "search_plan": SearchPlan(title_variants=["Data Analyst"], location="Austin, TX"),
     }
+    
+    # pyrefly: ignore[bad-argument-type]
     out = broaden_search(state, llm=FakeBroadenLLM())
     assert out["retry_count"] == 1
     assert out["search_plan"].broadening_note == "Added BI Analyst and dropped city filter."
@@ -89,6 +106,7 @@ def test_fetch_postings_logs_thin_data_warning_when_retries_exhausted() -> None:
         "retry_count": MAX_RETRIES,
     }
     with patch("scout_agent.tools.jobs_api.get_jobs_provider", return_value=EmptyProvider()):
+        # pyrefly: ignore[bad-argument-type]
         out = fetch_postings(state, llm=FakeToolLLM())
 
     assert len(out["postings"]) == 1
@@ -135,8 +153,37 @@ def test_graph_stops_after_max_retries_on_thin_results() -> None:
             self.calls += 1
             return [_make_posting(self.calls)]
 
+    class FakeAnalyseLLM:
+        def with_structured_output(self, schema):
+            return self
+
+        def invoke(self, messages):
+            return BatchSkills(skills=[SkillCount(skill="Python", posting_count=1)])
+
+    class FakeBriefLLM:
+        def with_structured_output(self, schema):
+            return self
+
+        def invoke(self, messages):
+            return MarketBrief(
+                summary="Thin market for Niche Role in Small Town.",
+                insights=[Insight(finding="Limited volume", confidence="Low", posting_count=3)],
+                recommendations=Recommendations(
+                    suggested_title="Niche Role",
+                    salary_band="Insufficient disclosed pay data",
+                    top_skills=["Python"],
+                ),
+                hiring_outlook=HiringOutlook(label="Hard to fill", reason="Thin data."),
+                run_notes=RunNotes(postings_analysed=3),
+            )
+
     provider = ThinProvider()
-    graph = build_graph(intake_llm=FakeIntakeLLM(), search_llm=FakeSearchLLM())
+    graph = build_graph(
+        intake_llm=FakeIntakeLLM(),
+        search_llm=FakeSearchLLM(),
+        analyse_llm=FakeAnalyseLLM(),
+        brief_llm=FakeBriefLLM(),
+    )
     with patch("scout_agent.tools.jobs_api.get_jobs_provider", return_value=provider):
         result = graph.invoke(
             initial_state("Niche Role, Small Town"),

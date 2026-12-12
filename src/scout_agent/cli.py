@@ -22,6 +22,7 @@ def initial_state(raw_request: str) -> dict[str, Any]:
         "retry_count": 0,
         "postings": [],
         "batch_analyses": [],
+        "aggregated_metrics": {},
         "brief": None,
         "brief_markdown": "",
         "run_notes": [],
