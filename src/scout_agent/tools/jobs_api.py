@@ -1,25 +1,16 @@
-import sys
-from pathlib import Path
 from typing import Any, Protocol
 
-# pyrefly: ignore[missing-import]
 import httpx
-# pyrefly: ignore[missing-import]
 from langchain_core.tools import tool
 
-# Ensure root-level schemas.py is importable whether invoked as module or script.
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
-
-from schemas import JobPosting  # noqa: E402
-from src.scout_agent.config import (  # noqa: E402
+from ..config import (
     ADZUNA_APP_ID,
     ADZUNA_APP_KEY,
     ADZUNA_COUNTRY,
     JOBS_API_TIMEOUT_SECONDS,
     JOBS_PROVIDER,
 )
+from ..schemas import JobPosting
 
 
 class JobsProvider(Protocol):
@@ -68,7 +59,6 @@ class JobicyProvider:
         page: int = 1,
         results_per_page: int = 20,
     ) -> list[JobPosting] | str:
-        # Jobicy supports count (1-50) and tag; geo is optional.
         params: dict[str, Any] = {
             "count": max(1, min(results_per_page, 50)),
             "tag": title,
