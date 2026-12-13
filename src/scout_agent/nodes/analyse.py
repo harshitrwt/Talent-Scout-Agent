@@ -12,6 +12,7 @@ from ..utils.aggregation import (
     merge_skill_batches,
     normalize_skill,
 )
+from ..utils.llm import invoke_with_retry
 
 
 class SkillCount(BaseModel):
@@ -60,6 +61,8 @@ def analyse_batches(state: ScoutState, llm: Any = None) -> dict[str, Any]:
 
     # 1. Deterministic demand & salary metrics (plain Python)
     demand = compute_demand_metrics(postings)
+    if demand.get("employer_concentration_warning"):
+        notes.append(demand["employer_concentration_warning"])
     salary, salary_notes = compute_salary_metrics(postings)
     notes.extend(salary_notes)
 
@@ -94,19 +97,15 @@ def analyse_batches(state: ScoutState, llm: Any = None) -> dict[str, Any]:
             ),
         ]
 
-        parsed: BatchSkills | None = None
-        last_err: Exception | None = None
-        for attempt in range(2):
-            try:
-                raw_result = structured_llm.invoke(messages)
-                parsed = (
-                    raw_result
-                    if isinstance(raw_result, BatchSkills)
-                    else BatchSkills.model_validate(raw_result)
-                )
-                break
-            except Exception as exc:
-                last_err = exc
+        def _call_batch() -> BatchSkills:
+            raw_result = structured_llm.invoke(messages)
+            return (
+                raw_result
+                if isinstance(raw_result, BatchSkills)
+                else BatchSkills.model_validate(raw_result)
+            )
+
+        parsed, last_err = invoke_with_retry(_call_batch, retries=1, backoff=0.0)
 
         if parsed is None:
             notes.append(

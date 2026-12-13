@@ -19,13 +19,13 @@ from scout_agent.schemas import (
 )
 
 
-def _make_posting(idx: int) -> JobPosting:
+def _make_posting(idx: int, location: str = "Remote") -> JobPosting:
     return JobPosting(
         id=f"job-{idx}",
         title=f"Role {idx}",
         company=f"Company {idx}",
-        location="Remote",
-        description="Test description",
+        location=location,
+        description=f"Test description for role {idx} in {location}",
     )
 
 
@@ -80,8 +80,8 @@ def test_broaden_search_relaxes_plan_and_increments_retry() -> None:
     # pyrefly: ignore[bad-argument-type]
     out = broaden_search(state, llm=FakeBroadenLLM())
     assert out["retry_count"] == 1
-    assert out["search_plan"].broadening_note == "Added BI Analyst and dropped city filter."
-    assert out["search_plan"].location == ""
+    assert "Expanded city 'Austin, TX' to metro/region 'Texas'" in (out["search_plan"].broadening_note or "")
+    assert out["search_plan"].location == "Texas"
     assert any("Broadening search (retry 1/2)" in n for n in out["run_notes"])
 
 
@@ -151,7 +151,7 @@ def test_graph_stops_after_max_retries_on_thin_results() -> None:
 
         def search(self, title, location="", page=1, results_per_page=20):
             self.calls += 1
-            return [_make_posting(self.calls)]
+            return [_make_posting(self.calls, location="Small Town")]
 
     class FakeAnalyseLLM:
         def with_structured_output(self, schema):
@@ -194,3 +194,86 @@ def test_graph_stops_after_max_retries_on_thin_results() -> None:
     assert result["retry_count"] == MAX_RETRIES
     assert len(result["postings"]) == MAX_RETRIES + 1
     assert any("Thin data warning: retries exhausted" in n for n in result["run_notes"])
+
+
+def test_3_variants_0_results_on_jobicy_still_broadens_and_retries_twice() -> None:
+    class FakeIntakeLLM:
+        def with_structured_output(self, schema):
+            return self
+
+        def invoke(self, messages):
+            return IntakeAssessment(role="Niche Role", location="Remote", is_clear=True)
+
+    class ThreeVariantSearchLLM:
+        def with_structured_output(self, schema, **kwargs):
+            return self
+
+        def bind_tools(self, tools):
+            return self
+
+        def invoke(self, messages):
+            if len(messages) == 2 and "Previous plan:" in str(messages[1].content):
+                return SearchPlan(
+                    title_variants=["Niche Role", "Role A", "Role B"],
+                    location="Remote",
+                    date_range_days=60,
+                    broadening_note="Widened variants.",
+                )
+            if len(messages) == 2 and "Role:" in str(messages[1].content):
+                return SearchPlan(title_variants=["Niche Role", "Role A", "Role B", "Extra Ignored"], location="Remote")
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {"id": str(i), "name": "search_jobs", "args": {"title": t, "location": "Remote"}}
+                    for i, t in enumerate(["Niche Role", "Role A", "Role B"])
+                ],
+            )
+
+    class EmptyJobicy:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def search(self, title, location="", page=1, results_per_page=20):
+            self.calls += 1
+            return []
+
+    class FakeAnalyseLLM:
+        def with_structured_output(self, schema):
+            return self
+
+        def invoke(self, messages):
+            return BatchSkills(skills=[])
+
+    class FakeBriefLLM:
+        def with_structured_output(self, schema):
+            return self
+
+        def invoke(self, messages):
+            return MarketBrief(
+                summary="None",
+                insights=[],
+                recommendations=Recommendations(suggested_title="Niche Role", salary_band="N/A", top_skills=[]),
+                hiring_outlook=HiringOutlook(label="Hard to fill", reason="None"),
+                run_notes=RunNotes(postings_analysed=0),
+            )
+
+    provider = EmptyJobicy()
+    graph = build_graph(
+        intake_llm=FakeIntakeLLM(),
+        search_llm=ThreeVariantSearchLLM(),
+        analyse_llm=FakeAnalyseLLM(),
+        brief_llm=FakeBriefLLM(),
+    )
+    with (
+        patch("scout_agent.nodes.search.get_jobs_provider", return_value=provider),
+        patch("scout_agent.tools.jobs_api.get_jobs_provider", return_value=provider),
+    ):
+        result = graph.invoke(
+            initial_state("Niche Role, Remote"),
+            config={"configurable": {"thread_id": "test-jobicy-3-variants-0-results"}},
+        )
+
+    # 3 variants * (1 initial + 2 broaden retries) = 9 Jobicy calls; budget guard did not block Jobicy
+    assert result["retry_count"] == 2
+    assert provider.calls == 9
+    assert result["api_calls_made"] == 0

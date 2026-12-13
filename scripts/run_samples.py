@@ -1,4 +1,6 @@
+import argparse
 from pathlib import Path
+import time
 from typing import Any
 
 from langgraph.types import Command
@@ -13,11 +15,15 @@ _SAMPLES_DIR = _REPO_ROOT / "samples"
 
 
 def _pick_scripted_answer(question: str, index: int) -> str:
-    """Map a clarifying question to scripted answers ('Software engineer', 'Remote')."""
+    """Map each clarifying question to the matching scripted answer."""
     q = question.lower()
-    if any(word in q for word in ("location", "where", "city", "state", "remote", "onsite", "on-site")):
+    if any(word in q for word in ("location", "where", "city", "state", "region", "remote", "onsite", "on-site")):
         return "Remote"
-    if any(word in q for word in ("type", "discipline", "role", "specialty", "specialization", "kind")):
+    if any(word in q for word in ("seniority", "level", "experience", "junior", "senior")):
+        return "Mid-level"
+    if any(word in q for word in ("stack", "skill", "language", "tech", "framework")):
+        return "General software engineering"
+    if any(word in q for word in ("type", "discipline", "role", "specialty", "specialization", "kind", "engineer")):
         return "Software engineer"
     return "Software engineer" if index == 0 else "Remote"
 
@@ -76,18 +82,34 @@ def _run_case(
 
 
 def main() -> None:
-    _run_case(
-        name="Clear Request",
-        raw_request="Data Analyst, Remote",
-        folder_name="clear_data_analyst_remote",
-        scripted=False,
+    parser = argparse.ArgumentParser(description="Generate sample runs in samples/.")
+    parser.add_argument(
+        "--only",
+        choices=("clear", "ambiguous", "all"),
+        default="all",
+        help="Run only one sample or both (default: all, with a 65s Gemini free-tier cooldown).",
     )
-    _run_case(
-        name="Ambiguous Request",
-        raw_request="Engineer",
-        folder_name="ambiguous_engineer",
-        scripted=True,
-    )
+    args = parser.parse_args()
+
+    if args.only in ("clear", "all"):
+        _run_case(
+            name="Clear Request",
+            raw_request="Data Analyst, New York",
+            folder_name="clear_data_analyst_new_york",
+            scripted=False,
+        )
+
+    if args.only == "all":
+        print("\nWaiting 65s for Gemini free-tier RPM quota to reset...")
+        time.sleep(65)
+
+    if args.only in ("ambiguous", "all"):
+        _run_case(
+            name="Ambiguous Request",
+            raw_request="Engineer",
+            folder_name="ambiguous_engineer",
+            scripted=True,
+        )
 
 
 if __name__ == "__main__":

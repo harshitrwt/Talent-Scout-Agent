@@ -1,0 +1,51 @@
+{
+  "summary": "The remote software engineering market currently features 26 active postings with a moderate salary disclosure rate. Top employers such as Particle41, Lingaro, and Hopper drive a competitive hiring landscape.",
+  "insights": [
+    {
+      "finding": "Particle41 leads hiring for this role with 3 postings.",
+      "confidence": "Low",
+      "posting_count": 3
+    },
+    {
+      "finding": "Lingaro and Hopper each have 2 postings in the market.",
+      "confidence": "Low",
+      "posting_count": 2
+    },
+    {
+      "finding": "Salary data is disclosed across 12 postings, representing a 46.2% disclosure rate.",
+      "confidence": "Medium",
+      "posting_count": 12
+    }
+  ],
+  "recommendations": {
+    "suggested_title": "Software engineer",
+    "salary_band": "USD 159,838–246,375 (median 200,000, annual)",
+    "top_skills": [
+      "Java",
+      "React",
+      "EDI",
+      "Tableau",
+      "AWS",
+      "Azure",
+      "Docker",
+      "Kubernetes",
+      "Helm",
+      "Python"
+    ]
+  },
+  "hiring_outlook": {
+    "label": "Competitive",
+    "reason": "The market shows moderate demand across 26 postings, though data is relatively thin."
+  },
+  "run_notes": {
+    "questions_asked": [],
+    "answers_given": [
+      "Q: What specific engineering role are you hiring for (e.g., Software Engineer, Data Engineer, Mechanical Engineer)? | A: Software engineer",
+      "Q: What location or work mode (e.g., city, country, or remote) are you targeting for this role? | A: Remote"
+    ],
+    "postings_analysed": 26,
+    "assumptions": [
+      "Salary stats use dominant currency USD only (excluded 1 EUR, 1 GBP; no FX conversion)."
+    ]
+  }
+}

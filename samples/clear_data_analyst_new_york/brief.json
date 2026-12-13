@@ -1,0 +1,49 @@
+{
+  "summary": "The New York market for Data Analysts features 37 active postings with robust salary transparency. Compensation spans a median of USD 148,333, offering favorable conditions for talent acquisition.",
+  "insights": [
+    {
+      "finding": "There are 37 active job postings for Data Analysts, all posted within the last 30 days.",
+      "confidence": "High",
+      "posting_count": 37
+    },
+    {
+      "finding": "Salary transparency is strong, with 28 out of 37 postings disclosing pay information.",
+      "confidence": "Medium",
+      "posting_count": 28
+    },
+    {
+      "finding": "Top employers hiring for this role include TRM Labs, Lingaro, and Focus Consulting LLC, each with 2 postings.",
+      "confidence": "Low",
+      "posting_count": 6
+    },
+    {
+      "finding": "Salesforce is the leading mentioned skill, appearing in 2 job postings.",
+      "confidence": "Low",
+      "posting_count": 2
+    }
+  ],
+  "recommendations": {
+    "suggested_title": "Data Analyst",
+    "salary_band": "USD 107,482–170,645 (median 148,333, annual)",
+    "top_skills": [
+      "Salesforce",
+      "BigQuery",
+      "Cloud Storage",
+      "Cloud Functions",
+      "Gainsight",
+      "Python"
+    ]
+  },
+  "hiring_outlook": {
+    "label": "Favourable",
+    "reason": "The market currently shows favourable hiring conditions with a healthy volume of active postings and a high salary disclosure rate."
+  },
+  "run_notes": {
+    "questions_asked": [],
+    "answers_given": [],
+    "postings_analysed": 37,
+    "assumptions": [
+      "Salary stats use dominant currency USD only (excluded 1 Unspecified, 5 EUR, 1 AUD, 1 CAD; no FX conversion)."
+    ]
+  }
+}

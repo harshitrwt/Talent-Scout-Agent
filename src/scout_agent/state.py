@@ -1,5 +1,5 @@
 import operator
-from typing import Annotated, Any, Optional, TypedDict
+from typing import Annotated, Any, Literal, Optional, TypedDict
 
 from .schemas import JobPosting, MarketBrief, SearchPlan
 
@@ -13,6 +13,8 @@ class ScoutState(TypedDict, total=False):
     role: str
     # Normalized target location (city, state, or country) for search.
     location: str
+    # Two-letter ISO 3166-1 alpha-2 country code for Adzuna routing (e.g. 'us', 'in', 'gb').
+    country_code: str
     # Optional constraints such as seniority, remote/on-site, and currency.
     preferences: dict[str, Any]
 
@@ -27,8 +29,16 @@ class ScoutState(TypedDict, total=False):
 
     # Active search plan (title variants, location, date range, target count).
     search_plan: Optional[SearchPlan]
+    # Whether results reflect the requested location or were broadened globally.
+    location_scope: Literal["requested", "broadened_global"]
+    # Human-readable broadened scope label (e.g. 'India-wide', 'Delhi NCR', 'remote/global').
+    broadened_scope_label: str
+    # Count of gathered postings that matched the originally requested location.
+    requested_location_matches: int
     # Number of search-broadening retries used (capped at 2 by Conditional Edge 2).
     retry_count: int
+    # Total jobs API calls executed in this run (capped by MAX_API_CALLS_PER_RUN).
+    api_calls_made: int
     # Deduplicated, normalized job postings gathered from the jobs API.
     postings: list[JobPosting]
 

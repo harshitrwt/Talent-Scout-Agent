@@ -24,8 +24,9 @@ dist/
 # Local IDE / type-checker config with machine-specific paths
 pyrefly.toml
 
-# Generated run outputs (keep committed samples/ separate)
+# Generated run outputs & API cache
 outputs/
+.cache/
 
 # OS & editor files
 .DS_Store

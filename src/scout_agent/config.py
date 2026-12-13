@@ -13,14 +13,15 @@ load_dotenv(_REPO_ROOT / ".env")
 MIN_POSTINGS: int = int(os.getenv("MIN_POSTINGS", "15"))
 MAX_RETRIES: int = 2
 MAX_CLARIFY_ROUNDS: int = 2
+MAX_API_CALLS_PER_RUN: int = int(os.getenv("MAX_API_CALLS_PER_RUN", "6"))
 BATCH_SIZE: int = 50
 
 # Confidence cutoffs (posting count thresholds)
 CONFIDENCE_HIGH_MIN: int = 30   # 30+ postings -> High
 CONFIDENCE_MEDIUM_MIN: int = 10  # 10-29 postings -> Medium; <10 -> Low
 
-# Jobs API configuration (default to jobicy so Adzuna's limited quota is only used when explicitly requested)
-JOBS_PROVIDER: str = os.getenv("JOBS_PROVIDER", "jobicy").lower()
+# Jobs API configuration ('auto' routes Remote->Jobicy, specific locations->Adzuna if keys exist)
+JOBS_PROVIDER: str = os.getenv("JOBS_PROVIDER", "auto").lower()
 ADZUNA_APP_ID: str | None = os.getenv("ADZUNA_APP_ID")
 ADZUNA_APP_KEY: str | None = os.getenv("ADZUNA_APP_KEY")
 ADZUNA_COUNTRY: str = os.getenv("ADZUNA_COUNTRY", "us")
@@ -69,11 +70,12 @@ def get_llm(temperature: float = 0.0) -> BaseChatModel:
 
         api_key = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
         return ChatGoogleGenerativeAI(
-            model=model or "gemini-2.0-flash",
+            model=model or "gemini-3.5-flash-lite",
             temperature=temperature,
             google_api_key=api_key,
             transport="rest",
             timeout=30,
+            max_retries=1,
         )
 
     raise ValueError(f"Unsupported LLM_PROVIDER: {provider!r}")

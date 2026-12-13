@@ -3,7 +3,7 @@ from typing import Any, Literal
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 
-from .config import MAX_RETRIES, MIN_POSTINGS
+from .config import MAX_API_CALLS_PER_RUN, MAX_RETRIES, MIN_POSTINGS
 from .nodes.analyse import analyse_batches
 from .nodes.brief import write_brief
 from .nodes.intake import clarify_user, intake_and_assess
@@ -19,10 +19,11 @@ def route_after_intake(state: ScoutState) -> Literal["plan_search", "clarify_use
 
 
 def route_after_fetch(state: ScoutState) -> Literal["broaden_search", "analyse_batches"]:
-    """Conditional Edge 2: broaden if too few postings and retries remain; else analyse."""
+    """Conditional Edge 2: broaden if too few postings, retries remain, and API budget remains."""
     postings_count = len(state.get("postings", []))
     retry_count = state.get("retry_count", 0)
-    if postings_count < MIN_POSTINGS and retry_count < MAX_RETRIES:
+    api_calls_made = state.get("api_calls_made", 0)
+    if postings_count < MIN_POSTINGS and retry_count < MAX_RETRIES and api_calls_made < MAX_API_CALLS_PER_RUN:
         return "broaden_search"
     return "analyse_batches"
 

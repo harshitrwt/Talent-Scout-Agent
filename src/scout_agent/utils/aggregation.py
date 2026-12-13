@@ -107,16 +107,29 @@ def compute_demand_metrics(
         if company and company.lower() != "unknown":
             employers[company] += 1
 
+    top_employers = [
+        {"company": name, "count": count}
+        for name, count in employers.most_common(5)
+    ]
+    concentration_warning: str | None = None
+    if total >= 2 and top_employers:
+        top_name = top_employers[0]["company"]
+        top_cnt = top_employers[0]["count"]
+        share = top_cnt / total
+        if share > 0.40:
+            concentration_warning = (
+                f"Employer concentration caveat: {top_name} accounts for "
+                f"{share * 100:.1f}% ({top_cnt}/{total}) of postings."
+            )
+
     return {
         "total_postings": total,
         "posted_last_7d": count_7d,
         "posted_last_30d": count_30d,
         "share_last_7d_pct": round((count_7d / total) * 100, 1),
         "share_last_30d_pct": round((count_30d / total) * 100, 1),
-        "top_employers": [
-            {"company": name, "count": count}
-            for name, count in employers.most_common(5)
-        ],
+        "top_employers": top_employers,
+        "employer_concentration_warning": concentration_warning,
     }
 
 
