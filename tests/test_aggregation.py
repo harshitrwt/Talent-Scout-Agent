@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from scout_agent.config import get_confidence_level
-from scout_agent.nodes.analyse import BatchSkills, SkillCount, analyse_batches
+from scout_agent.nodes.analyse import BatchSkills, PostingSkills, _format_batch, analyse_batches
 from scout_agent.schemas import JobPosting
 from scout_agent.utils.aggregation import (
     compute_demand_metrics,
@@ -100,21 +100,27 @@ def test_merge_skill_batches_normalizes_and_caps_once_per_posting() -> None:
     assert by_name["JavaScript"] == 11
     assert by_name["Kubernetes"] == 7
 
-    # Also verify analyse_batches caps per-batch skill count to len(batch) (once per posting)
-    small_batch = [_posting(i) for i in range(3)]
+    # Also verify analyse_batches counts each normalized skill once per posting
+    small_batch = [_posting(i) for i in range(2)]
 
-    class OvercountingLLM:
+    class DuplicatePerPostingLLM:
         def with_structured_output(self, schema):
             return self
 
         def invoke(self, messages):
-            return BatchSkills(skills=[SkillCount(skill="Postgres", posting_count=99)])
+            return BatchSkills(
+                postings=[
+                    PostingSkills(index=1, skills=["Postgres", "PostgreSQL", "Python", "Python"]),
+                    PostingSkills(index=2, skills=["PostgreSQL"]),
+                ]
+            )
 
-    out = analyse_batches({"postings": small_batch}, llm=OvercountingLLM())
-    assert out["aggregated_metrics"]["top_skills"] == [{"skill": "PostgreSQL", "posting_count": 3}]
+    out = analyse_batches({"postings": small_batch}, llm=DuplicatePerPostingLLM())
+    by_skill = {s["skill"]: s["posting_count"] for s in out["aggregated_metrics"]["top_skills"]}
+    assert by_skill == {"PostgreSQL": 2, "Python": 1}
 
 
-def test_analyse_250_postings_produces_5_batches_and_exact_merged_counts() -> None:
+def test_analyse_250_postings_produces_3_batches_and_exact_merged_counts() -> None:
     postings = [_posting(i) for i in range(250)]
 
     class DeterministicBatchLLM:
@@ -126,24 +132,28 @@ def test_analyse_250_postings_produces_5_batches_and_exact_merged_counts() -> No
 
         def invoke(self, messages):
             self.calls += 1
+            batch_len = 100 if self.calls in (1, 2) else 50
             return BatchSkills(
-                skills=[
-                    SkillCount(skill="Python", posting_count=20),
-                    SkillCount(skill="Postgres" if self.calls % 2 == 1 else "PostgreSQL", posting_count=10),
+                postings=[
+                    PostingSkills(
+                        index=i,
+                        skills=["Python", "Postgres" if i % 2 == 0 else "PostgreSQL"],
+                    )
+                    for i in range(1, batch_len + 1)
                 ]
             )
 
     llm = DeterministicBatchLLM()
     out = analyse_batches({"postings": postings}, llm=llm)
-    assert llm.calls == 5
-    assert len(out["batch_analyses"]) == 5
+    assert llm.calls == 3  # 100 + 100 + 50
+    assert len(out["batch_analyses"]) == 3
     by_name = {s["skill"]: s["posting_count"] for s in out["aggregated_metrics"]["top_skills"]}
-    assert by_name["Python"] == 100
-    assert by_name["PostgreSQL"] == 50
+    assert by_name["Python"] == 250
+    assert by_name["PostgreSQL"] == 250
 
 
 def test_analyse_batches_retry_and_skip_on_malformed_output() -> None:
-    postings = [_posting(i) for i in range(100)]  # 2 batches
+    postings = [_posting(i) for i in range(150)]  # 2 batches (100 + 50)
 
     class FlakyBatchLLM:
         def __init__(self) -> None:
@@ -156,9 +166,29 @@ def test_analyse_batches_retry_and_skip_on_malformed_output() -> None:
             self.calls += 1
             if self.calls in (1, 2):  # fail batch 1 twice
                 raise ValueError("Malformed JSON")
-            return BatchSkills(skills=[SkillCount(skill="SQL", posting_count=15)])
+            return BatchSkills(
+                postings=[PostingSkills(index=i, skills=["SQL"]) for i in range(1, 16)]
+            )
 
     out = analyse_batches({"postings": postings}, llm=FlakyBatchLLM())
     assert len(out["batch_analyses"]) == 1
     assert out["aggregated_metrics"]["top_skills"] == [{"skill": "SQL", "posting_count": 15}]
     assert any("Skipped skill batch 1/2 after retry failed" in n for n in out["run_notes"])
+
+
+def test_format_batch_strips_html_entities_and_keeps_2500_chars() -> None:
+    tail_skill = "Kubernetes"
+    filler = "Experience with Python &amp; SQL. " * 60  # > 1200 chars
+    html_desc = f"<h3>About</h3>\n<ul><li>Build APIs&nbsp;in Python &amp; SQL</li></ul>\n<p>{filler} {tail_skill}</p>"
+    posting = JobPosting(
+        id="html-1",
+        title="Backend Engineer",
+        company="Acme",
+        location="Remote",
+        description=html_desc,
+    )
+    formatted = _format_batch([posting])
+    assert "<h3>" not in formatted and "<li>" not in formatted
+    assert "&amp;" not in formatted and "&nbsp;" not in formatted
+    assert "Python & SQL" in formatted
+    assert tail_skill in formatted

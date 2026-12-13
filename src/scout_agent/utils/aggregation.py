@@ -190,11 +190,40 @@ def compute_salary_metrics(postings: list[JobPosting]) -> tuple[dict[str, Any], 
             "p75": None,
         }, ["No valid salary data disclosed in fetched postings."]
 
-    dominant_currency = max(by_currency, key=lambda c: len(by_currency[c]))
-    dominant_salaries = sorted(by_currency[dominant_currency])
-    excluded_counts = {c: len(v) for c, v in by_currency.items() if c != dominant_currency}
-
     notes: list[str] = []
+    outlier_count = 0
+    filtered_by_currency: dict[str, list[float]] = {}
+    for cur, vals in by_currency.items():
+        if len(vals) >= 5:
+            med = statistics.median(vals)
+            kept = [v for v in vals if (0.25 * med) <= v <= (4.0 * med)]
+            outlier_count += len(vals) - len(kept)
+            if kept:
+                filtered_by_currency[cur] = kept
+        else:
+            filtered_by_currency[cur] = vals
+
+    if outlier_count > 0:
+        notes.append(f"Excluded {outlier_count} salary outlier(s).")
+        disclosed_count = sum(len(v) for v in filtered_by_currency.values())
+        disclosure_rate_pct = round((disclosed_count / total) * 100, 1)
+
+    if not filtered_by_currency:
+        return {
+            "currency": None,
+            "period": "annual",
+            "disclosed_count": 0,
+            "disclosure_rate_pct": 0.0,
+            "sample_count": 0,
+            "median": None,
+            "p25": None,
+            "p75": None,
+        }, [*notes, "No valid salary data disclosed after outlier filtering."]
+
+    dominant_currency = max(filtered_by_currency, key=lambda c: len(filtered_by_currency[c]))
+    dominant_salaries = sorted(filtered_by_currency[dominant_currency])
+    excluded_counts = {c: len(v) for c, v in filtered_by_currency.items() if c != dominant_currency}
+
     if excluded_counts:
         excluded_summary = ", ".join(f"{cnt} {cur}" for cur, cnt in excluded_counts.items())
         notes.append(

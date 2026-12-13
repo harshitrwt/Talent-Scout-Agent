@@ -1,49 +1,44 @@
 {
-  "summary": "The New York market for Data Analysts features 37 active postings with robust salary transparency. Compensation spans a median of USD 148,333, offering favorable conditions for talent acquisition.",
+  "summary": "The New York market for Data Analysts shows steady demand with 37 total postings and 14 posted in the last 7 days. SQL leads the required technical skills, while salary disclosure remains very limited.",
   "insights": [
     {
-      "finding": "There are 37 active job postings for Data Analysts, all posted within the last 30 days.",
-      "confidence": "High",
-      "posting_count": 37
-    },
-    {
-      "finding": "Salary transparency is strong, with 28 out of 37 postings disclosing pay information.",
-      "confidence": "Medium",
-      "posting_count": 28
-    },
-    {
-      "finding": "Top employers hiring for this role include TRM Labs, Lingaro, and Focus Consulting LLC, each with 2 postings.",
+      "finding": "SQL is the most sought-after technical skill, appearing in 8 postings.",
       "confidence": "Low",
-      "posting_count": 6
+      "posting_count": 8
     },
     {
-      "finding": "Salesforce is the leading mentioned skill, appearing in 2 job postings.",
+      "finding": "Top hiring employers include Cardinal Health and CUNY, each with 3 postings.",
       "confidence": "Low",
-      "posting_count": 2
+      "posting_count": 3
+    },
+    {
+      "finding": "Salary data is rarely disclosed, with only 1 posting disclosing a median salary of $105,000 USD.",
+      "confidence": "Low",
+      "posting_count": 1
     }
   ],
   "recommendations": {
     "suggested_title": "Data Analyst",
-    "salary_band": "USD 107,482–170,645 (median 148,333, annual)",
+    "salary_band": "USD 105,000–105,000 (median 105,000, annual) — based on 1 posting",
     "top_skills": [
-      "Salesforce",
-      "BigQuery",
-      "Cloud Storage",
-      "Cloud Functions",
-      "Gainsight",
-      "Python"
+      "SQL",
+      "Power BI",
+      "Oracle",
+      "PeopleSoft",
+      "Tableau"
     ]
   },
   "hiring_outlook": {
-    "label": "Favourable",
-    "reason": "The market currently shows favourable hiring conditions with a healthy volume of active postings and a high salary disclosure rate."
+    "label": "Competitive",
+    "reason": "37 postings (37.8% in the last 7 days, 2.7% pay disclosure) indicate a competitive market."
   },
   "run_notes": {
     "questions_asked": [],
     "answers_given": [],
     "postings_analysed": 37,
     "assumptions": [
-      "Salary stats use dominant currency USD only (excluded 1 Unspecified, 5 EUR, 1 AUD, 1 CAD; no FX conversion)."
+      "Used default New York market boundaries",
+      "Relied on Adzuna cached search results"
     ]
   }
 }

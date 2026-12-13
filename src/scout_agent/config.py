@@ -14,7 +14,7 @@ MIN_POSTINGS: int = int(os.getenv("MIN_POSTINGS", "15"))
 MAX_RETRIES: int = 2
 MAX_CLARIFY_ROUNDS: int = 2
 MAX_API_CALLS_PER_RUN: int = int(os.getenv("MAX_API_CALLS_PER_RUN", "6"))
-BATCH_SIZE: int = 50
+BATCH_SIZE: int = 100
 
 # Confidence cutoffs (posting count thresholds)
 CONFIDENCE_HIGH_MIN: int = 30   # 30+ postings -> High

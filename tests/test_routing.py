@@ -5,7 +5,7 @@ from langchain_core.messages import AIMessage
 from scout_agent.cli import initial_state
 from scout_agent.config import MAX_RETRIES, MIN_POSTINGS
 from scout_agent.graph import build_graph, route_after_fetch, route_after_intake
-from scout_agent.nodes.analyse import BatchSkills, SkillCount
+from scout_agent.nodes.analyse import BatchSkills, PostingSkills
 from scout_agent.nodes.intake import IntakeAssessment
 from scout_agent.nodes.search import broaden_search, fetch_postings
 from scout_agent.schemas import (
@@ -19,10 +19,10 @@ from scout_agent.schemas import (
 )
 
 
-def _make_posting(idx: int, location: str = "Remote") -> JobPosting:
+def _make_posting(idx: int, location: str = "Remote", title: str | None = None) -> JobPosting:
     return JobPosting(
         id=f"job-{idx}",
-        title=f"Role {idx}",
+        title=title or f"Role {idx}",
         company=f"Company {idx}",
         location=location,
         description=f"Test description for role {idx} in {location}",
@@ -98,7 +98,7 @@ def test_fetch_postings_logs_thin_data_warning_when_retries_exhausted() -> None:
 
     class EmptyProvider:
         def search(self, title, location="", page=1, results_per_page=20):
-            return [_make_posting(1)]
+            return [_make_posting(1, title="Niche")]
 
     state = {
         "search_plan": SearchPlan(title_variants=["Niche"], location=""),
@@ -151,14 +151,14 @@ def test_graph_stops_after_max_retries_on_thin_results() -> None:
 
         def search(self, title, location="", page=1, results_per_page=20):
             self.calls += 1
-            return [_make_posting(self.calls, location="Small Town")]
+            return [_make_posting(self.calls, location="Small Town", title=f"Niche Role {self.calls}")]
 
     class FakeAnalyseLLM:
         def with_structured_output(self, schema):
             return self
 
         def invoke(self, messages):
-            return BatchSkills(skills=[SkillCount(skill="Python", posting_count=1)])
+            return BatchSkills(postings=[PostingSkills(index=1, skills=["Python"])])
 
     class FakeBriefLLM:
         def with_structured_output(self, schema):
@@ -242,7 +242,7 @@ def test_3_variants_0_results_on_jobicy_still_broadens_and_retries_twice() -> No
             return self
 
         def invoke(self, messages):
-            return BatchSkills(skills=[])
+            return BatchSkills(postings=[])
 
     class FakeBriefLLM:
         def with_structured_output(self, schema):

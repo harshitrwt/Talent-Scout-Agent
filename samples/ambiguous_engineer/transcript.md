@@ -3,7 +3,7 @@
 - **Initial Request:** `Engineer`
 
 ## Clarification Round 1
-- **Q:** What specific engineering role are you hiring for (e.g., Software Engineer, Data Engineer, Mechanical Engineer)?
+- **Q:** What specific type of engineering role are you hiring for (e.g., Software Engineer, Civil Engineer, Mechanical Engineer)?
   - **A:** Software engineer
-- **Q:** What location or work mode (e.g., city, country, or remote) are you targeting for this role?
+- **Q:** What city, state, or country (or remote preference) are you looking to hire in?
   - **A:** Remote

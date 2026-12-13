@@ -1,23 +1,26 @@
-# Talent Market Brief: Software engineer — Remote
+# Talent Market Brief: Software Engineer — Remote (broadened: remote/global results)
 
 ## Summary
-The remote software engineering market currently features 26 active postings with a moderate salary disclosure rate. Top employers such as Particle41, Lingaro, and Hopper drive a competitive hiring landscape.
+Only 7 of 7 postings matched Remote; the rest are remote/global roles. The remote software engineer market shows a thin volume of active job postings with high employer competition. Disclosed compensation suggests a competitive median salary band for top talent.
 
 ## Hiring Outlook
-**Competitive** — The market shows moderate demand across 26 postings, though data is relatively thin.
+**Hard to fill** — Only 7 of 7 postings matched Remote; limited local data, so this is directional and not evidence of talent scarcity.
 
 ## Key Insights
-- **[Low | 3 postings]** Particle41 leads hiring for this role with 3 postings.
-- **[Low | 2 postings]** Lingaro and Hopper each have 2 postings in the market.
-- **[Medium | 12 postings]** Salary data is disclosed across 12 postings, representing a 46.2% disclosure rate.
+- **[Low | 2 postings]** Nearform appears in 2 postings, leading the top employers for this role.
+- **[Low | 3 postings]** AI appears in 3 postings as the top requested skill.
+- **[Low | 2 postings]** DevOps and Linux each appear in 2 postings.
+- **[Low | 4 postings]** The median salary is USD 187,500.0 based on disclosed data.
 
 ## Recommendations
-- **Suggested Job Title:** Software engineer
-- **Salary Band:** USD 159,838–246,375 (median 200,000, annual)
-- **Top Skills to Lead With:** Java, React, EDI, Tableau, AWS, Azure, Docker, Kubernetes, Helm, Python
+- **Suggested Job Title:** Software Engineer
+- **Salary Band:** USD 176,250–198,750 (median 187,500, annual) — based on 2 postings
+- **Top Skills to Lead With:** AI, DevOps, Linux
 
 ## Run Notes
-- **Postings Analysed:** 26
-- **Answers Given:** Q: What specific engineering role are you hiring for (e.g., Software Engineer, Data Engineer, Mechanical Engineer)? | A: Software engineer; Q: What location or work mode (e.g., city, country, or remote) are you targeting for this role? | A: Remote
+- **Postings Analysed:** 7
+- **Questions Asked:** What specific type of engineering role are you hiring for (e.g., Software Engineer, Civil Engineer, Mechanical Engineer)?; What city, state, or country (or remote preference) are you looking to hire in?
+- **Answers Given:** Q: What specific type of engineering role are you hiring for (e.g., Software Engineer, Civil Engineer, Mechanical Engineer)? | A: Software engineer; Q: What city, state, or country (or remote preference) are you looking to hire in? | A: Remote
 - **Assumptions:**
-  - Salary stats use dominant currency USD only (excluded 1 EUR, 1 GBP; no FX conversion).
+  - Salary stats use dominant currency USD only (excluded 1 GBP, 1 CAD; no FX conversion).
+  - Thin data warning: retries exhausted (2/2 retries, 0/6 API calls) with 7 postings (< MIN_POSTINGS=15); proceeding to analysis with available data.

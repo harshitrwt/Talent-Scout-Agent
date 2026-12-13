@@ -154,11 +154,10 @@ def intake_and_assess(state: ScoutState, llm: Any = None) -> dict[str, Any]:
     }
 
     extracted_cc = (assessment.country_code or "").strip().lower()
-    resolved_cc = (
-        extracted_cc
-        if extracted_cc in ADZUNA_SUPPORTED_COUNTRIES
-        else location_to_country(assessment.location)
-    )
+    if extracted_cc in ADZUNA_SUPPORTED_COUNTRIES:
+        resolved_cc = extracted_cc
+    else:
+        resolved_cc = extracted_cc or location_to_country(assessment.location)
 
     return {
         "role": assessment.role.strip().title(),

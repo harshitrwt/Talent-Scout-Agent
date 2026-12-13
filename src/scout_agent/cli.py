@@ -32,7 +32,7 @@ def initial_state(raw_request: str) -> dict[str, Any]:
         "raw_request": raw_request,
         "role": "",
         "location": "",
-        "country_code": "us",
+        "country_code": "",
         "preferences": {},
         "is_clear": False,
         "clarifying_questions": [],

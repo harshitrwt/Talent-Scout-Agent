@@ -66,6 +66,90 @@ def derive_hiring_outlook(
     return "Competitive"
 
 
+_VAGUE_INSIGHT_PHRASES = (
+    "across multiple postings",
+    "several employers",
+    "various skills",
+    "among top employer requirements",
+    "many postings",
+    "numerous postings",
+)
+
+
+def _has_vague_phrase(text: str) -> bool:
+    low = text.lower()
+    return any(phrase in low for phrase in _VAGUE_INSIGHT_PHRASES)
+
+
+def _is_remote_location(location: str) -> bool:
+    low = location.strip().lower()
+    return "remote" in low or low in ("anywhere", "global", "worldwide")
+
+
+def _build_outlook_reason(
+    label: HiringOutlookLabel,
+    demand: dict[str, Any],
+    salary: dict[str, Any],
+    location: str,
+    matched_count: int,
+    total_postings: int,
+    location_scope: str,
+    scope_label: str,
+) -> str:
+    """Generate hiring_outlook.reason deterministically from computed metrics."""
+    if total_postings == 0:
+        return "No postings could be retrieved, so this is not evidence of scarce talent."
+    if total_postings < MIN_POSTINGS or matched_count < MIN_POSTINGS:
+        return (
+            f"Only {matched_count} of {total_postings} postings matched {location}; "
+            "limited local data, so this is directional and not evidence of talent scarcity."
+        )
+    share_7d = demand.get("share_last_7d_pct", 0.0)
+    disclosure = salary.get("disclosure_rate_pct", 0.0)
+    if location_scope == "broadened_global":
+        return (
+            f"Scope broadened to {scope_label} ({matched_count} of {total_postings} postings matched {location}); "
+            f"{share_7d}% posted in the last 7 days and {disclosure}% disclose pay."
+        )
+    if label == "Favourable":
+        return (
+            f"{total_postings} postings with {disclosure}% pay disclosure and "
+            f"{share_7d}% posted in the last 7 days indicate favourable hiring conditions."
+        )
+    return (
+        f"{total_postings} postings ({share_7d}% in the last 7 days, {disclosure}% pay disclosure) "
+        "indicate a competitive market."
+    )
+
+
+def _templated_summary(
+    role: str,
+    location: str,
+    total_postings: int,
+    matched_count: int,
+    salary: dict[str, Any],
+    location_scope: str,
+    scope_label: str,
+) -> str:
+    """Deterministic fallback summary grounded strictly in computed metrics."""
+    band = _format_salary_band(salary)
+    disclosure = salary.get("disclosure_rate_pct", 0.0)
+    if _is_remote_location(location):
+        return (
+            f"Analysed {total_postings} remote/global postings for {role}. "
+            f"Pay is disclosed in {disclosure}% of postings ({band})."
+        )
+    if location_scope == "broadened_global":
+        return (
+            f"Only {matched_count} of {total_postings} postings matched {location}; "
+            f"the rest are {scope_label} roles. Pay is disclosed in {disclosure}% of postings ({band})."
+        )
+    return (
+        f"Analysed {total_postings} postings for {role} in {location}. "
+        f"Pay is disclosed in {disclosure}% of postings ({band})."
+    )
+
+
 def format_brief_heading(
     role: str = "",
     location: str = "",
@@ -81,6 +165,8 @@ def format_brief_heading(
     if location_scope == "broadened_global":
         label = scope_label or "global/remote"
         heading += f" (broadened: {label} results)"
+    elif _is_remote_location(clean_loc):
+        heading += " (remote/global)"
     return heading
 def _format_salary_band(salary: dict[str, Any]) -> str:
     """Build recommendations.salary_band deterministically from computed salary stats."""
@@ -224,7 +310,7 @@ def _enforce_brief_invariants(
 
     fixed_insights: list[Insight] = []
     for ins in brief.insights:
-        if not _finding_numbers_supported(ins.finding, allowed_numbers):
+        if not _finding_numbers_supported(ins.finding, allowed_numbers) or _has_vague_phrase(ins.finding):
             replacement = fallback_pool[fallback_idx % len(fallback_pool)]
             fallback_idx += 1
             fixed_insights.append(replacement)
@@ -279,27 +365,44 @@ def _enforce_brief_invariants(
         )
     )
 
-    reason = brief.hiring_outlook.reason.strip()
-    reason = re.sub(r"\bapi budget exhausted\b", "limited search coverage", reason, flags=re.IGNORECASE)
-    reason = re.sub(r"\bretries exhausted\b", "broader search still returned limited results", reason, flags=re.IGNORECASE)
-    location = state.get("location") or "requested location"
-    location_scope = state.get("location_scope", "requested")
+    location = str(state.get("location") or "requested location")
+    role = str(state.get("role") or "Target Role").strip().title()
+    location_scope = str(state.get("location_scope") or "requested")
+    scope_label = str(state.get("broadened_scope_label") or "remote/global").strip()
     matched_count = state.get("requested_location_matches")
     if matched_count is None:
         matched_count = total_postings
 
-    if total_postings < MIN_POSTINGS and "thin" not in reason.lower():
-        reason = f"{reason} (Note: thin data with {total_postings} postings.)"
-    elif matched_count < MIN_POSTINGS and str(matched_count) not in reason:
-        reason = (
-            f"Only {matched_count} of {total_postings} postings matched {location} "
-            f"(below {MIN_POSTINGS} threshold). {reason}"
-        )
+    reason = _build_outlook_reason(
+        suggested_label,
+        demand,
+        salary,
+        location,
+        matched_count,
+        total_postings,
+        location_scope,
+        scope_label,
+    )
 
     summary = brief.summary.strip()
-    scope_label = str(state.get("broadened_scope_label") or "remote/global").strip()
-    if location_scope == "broadened_global":
-        summary = re.sub(r"\bhealthy pool\b", f"broadened {scope_label} pool", summary, flags=re.IGNORECASE)
+    summary = re.sub(r"\bhealthy pool\b", f"broadened {scope_label} pool", summary, flags=re.IGNORECASE)
+    summary_unsupported = not _finding_numbers_supported(summary, allowed_numbers) or _has_vague_phrase(summary)
+    false_place_claim = False
+    if _is_remote_location(location) or location_scope == "broadened_global" or matched_count < MIN_POSTINGS:
+        if re.search(r"\bin\s+(?:the\s+)?[A-Z][a-zA-Z]+", summary):
+            false_place_claim = True
+
+    if summary_unsupported or false_place_claim:
+        summary = _templated_summary(
+            role,
+            location,
+            total_postings,
+            matched_count,
+            salary,
+            location_scope,
+            scope_label,
+        )
+    elif location_scope == "broadened_global":
         prefix = f"Only {matched_count} of {total_postings} postings matched {location}; the rest are {scope_label} roles."
         if not summary.startswith(prefix):
             summary = f"{prefix} {summary}"
@@ -383,10 +486,15 @@ def _build_fallback_brief(
             )
         )
 
-    reason = (
-        f"Thin data ({total} postings < {MIN_POSTINGS}); treat findings as directional."
-        if total < MIN_POSTINGS
-        else f"Based on {total} postings and {salary.get('disclosure_rate_pct', 0.0)}% pay disclosure."
+    reason = _build_outlook_reason(
+        suggested_label,
+        demand,
+        salary,
+        location,
+        total,
+        total,
+        str(state.get("location_scope") or "requested"),
+        str(state.get("broadened_scope_label") or "remote/global"),
     )
 
     fallback = MarketBrief(
@@ -511,8 +619,9 @@ def _build_zero_postings_brief(state: ScoutState) -> MarketBrief:
     return MarketBrief(
         summary=(
             f"No postings were retrieved for {role} in {location}. "
-            "No compensation or skill recommendations can be derived from this run."
-        ),
+            if not _is_remote_location(location)
+            else f"No remote/global postings were retrieved for {role}. "
+        ) + "No compensation or skill recommendations can be derived from this run.",
         insights=[
             Insight(
                 finding=f"0 postings were retrieved for {role} in {location}.",

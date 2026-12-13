@@ -10,10 +10,12 @@ from ..config import MAX_API_CALLS_PER_RUN, MAX_RETRIES, MIN_POSTINGS, get_llm
 from ..schemas import JobPosting, SearchPlan
 from ..state import ScoutState
 from ..tools.jobs_api import (
+    ADZUNA_SUPPORTED_COUNTRIES,
     AdzunaProvider,
     JobicyProvider,
     get_jobs_provider,
     get_last_call_meta,
+    location_to_country,
     search_jobs,
 )
 from ..utils.llm import invoke_with_retry
@@ -40,6 +42,38 @@ def _to_search_plan(simple: _SimpleSearchPlan) -> SearchPlan:
 
 
 _SENIORITY_WORDS = ("junior", "mid", "senior", "lead", "staff", "principal", "intern")
+_TITLE_STOPWORDS = {"and", "or", "the", "of", "for", "in", "at", "to", "a", "an", "with", "on"}
+
+
+def _normalize_title_tokens(text: str) -> list[str]:
+    """Lowercase alphanumeric tokens from a job title or role string."""
+    return re.findall(r"[a-z0-9]+", text.lower())
+
+
+def _is_title_relevant(posting_title: str, role: str, title_variants: list[str]) -> bool:
+    """Keep posting if title matches full role phrase, all core role tokens, or a title variant."""
+    norm_tokens = _normalize_title_tokens(posting_title)
+    if not norm_tokens:
+        return False
+    norm_phrase = " ".join(norm_tokens)
+
+    role_tokens = _normalize_title_tokens(role)
+    if role_tokens:
+        full_role_phrase = " ".join(role_tokens)
+        if full_role_phrase in norm_phrase:
+            return True
+        core_tokens = [
+            t for t in role_tokens if t not in _SENIORITY_WORDS and t not in _TITLE_STOPWORDS
+        ]
+        if core_tokens and all(t in norm_tokens for t in core_tokens):
+            return True
+
+    for variant in title_variants:
+        v_phrase = " ".join(_normalize_title_tokens(variant))
+        if v_phrase and v_phrase in norm_phrase:
+            return True
+
+    return False
 
 _ADJACENT_TITLES: dict[str, list[str]] = {
     "devops engineer": ["Site Reliability Engineer", "Platform Engineer"],
@@ -176,7 +210,10 @@ def _broadened_scope_label(country_code: str, provider_is_adzuna: bool) -> str:
 
 def _is_specific_location(location: str) -> bool:
     """Return True when location targets a specific city or state rather than remote/country."""
-    return location.strip().lower() not in _BROAD_LOCATIONS
+    text = location.strip().lower()
+    if "remote" in text:
+        return False
+    return text not in _BROAD_LOCATIONS
 
 
 def _matches_location(posting: JobPosting, target_location: str) -> bool:
@@ -428,12 +465,21 @@ def fetch_postings(state: ScoutState, llm: Any = None) -> dict[str, Any]:
             country_code=country_code or None,
             location=plan.location,
         )
+        effective_cc = (country_code or location_to_country(plan.location)).strip().lower()
         if isinstance(active_provider, JobicyProvider) and _is_specific_location(plan.location):
+            total_before = len(after_date)
             after_loc = [p for p in after_date if _matches_location(p, plan.location)]
-            notes.append(
-                f"Jobicy is remote-focused (Adzuna keys unavailable or overridden); "
-                f"location filtering is approximate: {len(after_loc)} of {len(after_date)} postings matched '{plan.location}'."
-            )
+            if effective_cc and effective_cc not in ADZUNA_SUPPORTED_COUNTRIES:
+                notes.append(
+                    f"City-level search isn't available for '{plan.location}' "
+                    f"(country '{effective_cc}' is not supported by Adzuna); "
+                    f"using Jobicy with approximate filter ({len(after_loc)} of {total_before} matched)."
+                )
+            else:
+                notes.append(
+                    f"Jobicy is remote-focused (Adzuna keys unavailable or overridden); "
+                    f"location filtering is approximate: {len(after_loc)} of {total_before} postings matched '{plan.location}'."
+                )
             if len(after_date) > 0 and len(after_loc) == 0:
                 notes.append(
                     f"Zero Jobicy postings matched specific location '{plan.location}'; "
@@ -442,8 +488,24 @@ def fetch_postings(state: ScoutState, llm: Any = None) -> dict[str, Any]:
         else:
             after_loc = after_date
 
-        added_this_call = 0
+        target_role = str(state.get("role") or (plan.title_variants[0] if plan.title_variants else ""))
+        kept_relevant: list[JobPosting] = []
+        dropped_titles: list[str] = []
         for posting in after_loc:
+            if _is_title_relevant(posting.title, target_role, plan.title_variants):
+                kept_relevant.append(posting)
+            else:
+                dropped_titles.append(posting.title)
+
+        if after_loc:
+            examples = ", ".join(repr(t) for t in dropped_titles[:3]) if dropped_titles else "none"
+            notes.append(
+                f"Relevance filter kept {len(kept_relevant)} of {len(after_loc)} postings "
+                f"(examples dropped: {examples})."
+            )
+
+        added_this_call = 0
+        for posting in kept_relevant:
             tcl, ct, dh = _dedupe_keys(posting)
             if tcl in seen_tcl or ct in seen_ct or (dh is not None and dh in seen_desc):
                 continue
@@ -558,8 +620,9 @@ def broaden_search(state: ScoutState, llm: Any = None) -> dict[str, Any]:
         scope_label = metro_target
         level_note = f"Location broadened (level=metro): '{prev_plan.location}' -> '{metro_target}'."
     else:
-        dropped_location = _is_specific_location(requested_location) and not _is_specific_location(
-            relaxed_plan.location
+        dropped_location = (
+            not relaxed_plan.location.strip()
+            or (_is_specific_location(requested_location) and not _is_specific_location(relaxed_plan.location))
         )
         location_scope = (
             "broadened_global"

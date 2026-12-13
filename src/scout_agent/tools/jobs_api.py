@@ -89,18 +89,18 @@ LOCATION_TO_COUNTRY: dict[str, str] = {
 }
 
 
-def location_to_country(location: str, default: str = ADZUNA_COUNTRY) -> str:
-    """Deterministically map a city/state/country string to an Adzuna country code."""
+def location_to_country(location: str) -> str:
+    """Deterministically map a city/state/country string to an Adzuna country code, or '' if unknown."""
     text = location.strip().lower()
     if not text:
-        return default
+        return ""
     for token in (t.strip() for t in text.split(",")):
         if token in LOCATION_TO_COUNTRY:
             return LOCATION_TO_COUNTRY[token]
     for key, code in LOCATION_TO_COUNTRY.items():
         if key in text:
             return code
-    return default
+    return ""
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -455,20 +455,20 @@ class AdzunaProvider:
 
 
 def get_jobs_provider(country_code: str | None = None, location: str = "") -> JobsProvider:
-    """Route Remote/Anywhere -> Jobicy; specific locations -> Adzuna if keys exist; allow JOBS_PROVIDER override."""
+    """Route any 'remote' location -> Jobicy; supported cities/states/countries -> Adzuna if keys exist."""
     override = JOBS_PROVIDER
-    is_remote = location.strip().lower() in ("", "remote", "anywhere", "global", "worldwide")
+    loc_lower = location.strip().lower()
+    is_remote = "remote" in loc_lower or loc_lower in ("", "anywhere", "global", "worldwide")
 
-    if override == "jobicy":
+    if override == "jobicy" or is_remote:
         return JobicyProvider()
 
-    if override == "adzuna" or (override == "auto" and not is_remote and ADZUNA_APP_ID and ADZUNA_APP_KEY):
+    code = (country_code or "").strip().lower() or location_to_country(location)
+    if override == "adzuna" or (override == "auto" and ADZUNA_APP_ID and ADZUNA_APP_KEY):
         if not (ADZUNA_APP_ID and ADZUNA_APP_KEY):
             raise ValueError("JOBS_PROVIDER=adzuna requires ADZUNA_APP_ID and ADZUNA_APP_KEY.")
-        code = (country_code or ADZUNA_COUNTRY).strip().lower()
-        if code not in ADZUNA_SUPPORTED_COUNTRIES:
-            code = ADZUNA_COUNTRY
-        return AdzunaProvider(ADZUNA_APP_ID, ADZUNA_APP_KEY, code)
+        if code in ADZUNA_SUPPORTED_COUNTRIES:
+            return AdzunaProvider(ADZUNA_APP_ID, ADZUNA_APP_KEY, code)
 
     return JobicyProvider()
 

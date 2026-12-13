@@ -1,3 +1,5 @@
+import html
+import re
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -15,28 +17,32 @@ from ..utils.aggregation import (
 from ..utils.llm import invoke_with_retry
 
 
-class SkillCount(BaseModel):
-    """A normalized skill and how many postings in the batch mention it."""
+class PostingSkills(BaseModel):
+    """Skills extracted for a single posting in a batch."""
 
-    skill: str = Field(description="Canonical skill name (e.g. PostgreSQL, JavaScript, Kubernetes).")
-    posting_count: int = Field(ge=1, description="Number of postings in this batch mentioning the skill.")
+    index: int = Field(description="1-based index of the posting in this batch.")
+    skills: list[str] = Field(
+        default_factory=list,
+        description="Technical and domain skills requested in this posting.",
+    )
 
 
 class BatchSkills(BaseModel):
-    """Structured output for skill extraction across one batch of postings."""
+    """Structured output for per-posting skill extraction across one batch."""
 
-    skills: list[SkillCount] = Field(
+    postings: list[PostingSkills] = Field(
         default_factory=list,
-        description="Distinct skills requested in the batch, each counted at most once per posting.",
+        description="Per-posting extracted skills for each posting in the batch.",
     )
 
 
 _SKILLS_SYSTEM_PROMPT = """You are a talent market skill extractor.
-Given a batch of job postings, extract the technical and domain skills employers request.
+Given a numbered batch of job postings, extract the technical and domain skills requested in EACH posting.
 Rules:
-- Count each skill AT MOST ONCE per posting (so posting_count <= number of postings in this batch).
-- Merge spelling variants into one canonical name (e.g. Postgres/PostgreSQL -> PostgreSQL, JS/JavaScript -> JavaScript, k8s/Kubernetes -> Kubernetes).
-- Return only skills genuinely present in the postings.
+- Return one entry per posting in `postings`: {index, skills[]}.
+- Do NOT compute counts or totals; only list the skill names found in each posting.
+- Prefer canonical skill names (e.g. PostgreSQL, JavaScript, Kubernetes, Python, SQL).
+- Return only skills genuinely present in each posting.
 """
 
 
@@ -45,17 +51,37 @@ def _chunk_postings(postings: list[JobPosting], batch_size: int) -> list[list[Jo
     return [postings[i : i + batch_size] for i in range(0, len(postings), batch_size)]
 
 
+def _clean_description(raw: str, max_chars: int = 2500) -> str:
+    """Strip HTML tags and entities, collapse whitespace, and truncate to max_chars."""
+    no_tags = re.sub(r"<[^>]+>", " ", html.unescape(raw))
+    collapsed = re.sub(r"\s+", " ", html.unescape(no_tags)).strip()
+    return collapsed[:max_chars]
+
+
 def _format_batch(batch: list[JobPosting]) -> str:
     """Format a batch of postings compactly for the skill-extraction LLM."""
     lines: list[str] = []
     for idx, p in enumerate(batch, start=1):
-        desc = p.description[:1200].replace("\n", " ").strip()
+        desc = _clean_description(p.description, max_chars=2500)
         lines.append(f"[{idx}] {p.title} ({p.company}): {desc}")
     return "\n".join(lines)
 
 
+def _invoke_batch_skills(model: Any, messages: list[Any]) -> BatchSkills:
+    try:
+        structured = model.with_structured_output(BatchSkills, method="json_mode")
+    except TypeError:
+        structured = model.with_structured_output(BatchSkills)
+    raw_result = structured.invoke(messages)
+    return (
+        raw_result
+        if isinstance(raw_result, BatchSkills)
+        else BatchSkills.model_validate(raw_result)
+    )
+
+
 def analyse_batches(state: ScoutState, llm: Any = None) -> dict[str, Any]:
-    """Run deterministic demand/salary aggregation and batched LLM skill extraction."""
+    """Run deterministic demand/salary aggregation and batched per-posting skill extraction."""
     postings = state.get("postings", [])
     notes: list[str] = []
 
@@ -78,10 +104,8 @@ def analyse_batches(state: ScoutState, llm: Any = None) -> dict[str, Any]:
             "run_notes": notes,
         }
 
-    # 2. Batched LLM skill extraction (with 1 retry on malformed output, then skip)
+    # 2. Batched LLM per-posting skill extraction (counts computed in Python)
     model = llm or get_llm(temperature=0.0)
-    structured_llm = model.with_structured_output(BatchSkills)
-
     batches = _chunk_postings(postings, BATCH_SIZE)
     batch_records: list[dict[str, Any]] = []
     batch_skill_maps: list[dict[str, int]] = []
@@ -97,15 +121,11 @@ def analyse_batches(state: ScoutState, llm: Any = None) -> dict[str, Any]:
             ),
         ]
 
-        def _call_batch() -> BatchSkills:
-            raw_result = structured_llm.invoke(messages)
-            return (
-                raw_result
-                if isinstance(raw_result, BatchSkills)
-                else BatchSkills.model_validate(raw_result)
-            )
-
-        parsed, last_err = invoke_with_retry(_call_batch, retries=1, backoff=0.0)
+        parsed, last_err = invoke_with_retry(
+            lambda: _invoke_batch_skills(model, messages),
+            retries=1,
+            backoff=0.0,
+        )
 
         if parsed is None:
             notes.append(
@@ -113,14 +133,21 @@ def analyse_batches(state: ScoutState, llm: Any = None) -> dict[str, Any]:
             )
             continue
 
-        skill_map: dict[str, int] = {}
-        for item in parsed.skills:
-            canonical = normalize_skill(item.skill)
-            if not canonical:
+        # Count each normalized skill at most once per posting index
+        per_posting_seen: dict[int, set[str]] = {}
+        for entry in parsed.postings:
+            if not (1 <= entry.index <= len(batch)):
                 continue
-            # Guard: a skill cannot appear in more postings than exist in the batch.
-            capped_count = min(item.posting_count, len(batch))
-            skill_map[canonical] = skill_map.get(canonical, 0) + capped_count
+            bucket = per_posting_seen.setdefault(entry.index, set())
+            for raw_skill in entry.skills:
+                canonical = normalize_skill(raw_skill)
+                if canonical:
+                    bucket.add(canonical)
+
+        skill_map: dict[str, int] = {}
+        for skills_set in per_posting_seen.values():
+            for skill in skills_set:
+                skill_map[skill] = skill_map.get(skill, 0) + 1
 
         batch_skill_maps.append(skill_map)
         batch_records.append(

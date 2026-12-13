@@ -11,7 +11,7 @@ import pytest
 from scout_agent.cli import _get_pending_interrupt, initial_state
 from scout_agent.config import MAX_RETRIES
 from scout_agent.graph import build_graph
-from scout_agent.nodes.analyse import BatchSkills, SkillCount, analyse_batches
+from scout_agent.nodes.analyse import BatchSkills, PostingSkills, analyse_batches
 from scout_agent.nodes.brief import write_brief
 from scout_agent.nodes.intake import IntakeAssessment, clarify_user
 from scout_agent.nodes.search import _fallback_title_variants, fetch_postings
@@ -129,7 +129,7 @@ def test_graph_handles_empty_results_timeout_and_429_gracefully(local_tmp_path: 
             return self
 
         def invoke(self, messages):
-            return BatchSkills(skills=[])
+            return BatchSkills(postings=[])
 
     class FakeBriefLLM:
         def with_structured_output(self, schema):
@@ -199,7 +199,7 @@ def test_vague_clarifying_answers_stop_after_2_rounds_with_assumption(local_tmp_
             return self
 
         def invoke(self, messages):
-            return BatchSkills(skills=[SkillCount(skill="Python", posting_count=1)])
+            return BatchSkills(postings=[PostingSkills(index=1, skills=["Python"])])
 
     class FakeBriefLLM:
         def with_structured_output(self, schema):
@@ -320,8 +320,8 @@ def test_location_post_filter_and_zero_match_note() -> None:
             JobicyProvider,
             "search",
             return_value=[
-                JobPosting(id="1", title="Analyst", company="A", location="USA", description="Based in Austin, TX."),
-                JobPosting(id="2", title="Analyst", company="B", location="Poland", description="Remote in Warsaw."),
+                JobPosting(id="1", title="Data Analyst", company="A", location="USA", description="Based in Austin, TX."),
+                JobPosting(id="2", title="Data Analyst", company="B", location="Poland", description="Remote in Warsaw."),
             ],
         ),
     ):
@@ -398,7 +398,7 @@ def test_dedupe_company_title_and_description_hash_and_concentration_caveat(loca
             return self
 
         def invoke(self, messages):
-            return BatchSkills(skills=[SkillCount(skill="Python", posting_count=7)])
+            return BatchSkills(postings=[PostingSkills(index=i, skills=["Python"]) for i in range(1, 8)])
 
     analysed = analyse_batches({"postings": postings}, llm=FakeAnalyseLLM())
     assert any("Employer concentration caveat: DominantCorp" in n for n in analysed["run_notes"])
@@ -632,3 +632,81 @@ def test_jobicy_multi_word_title_falls_back_to_single_keyword() -> None:
     assert isinstance(postings, list) and len(postings) == 1
     assert postings[0].title == "Senior Data Analyst"
     assert "keyword 'analyst'" in (get_last_call_meta()["jobicy_keyword_fallback"] or "")
+
+
+def test_barcelona_spain_uses_jobicy_and_notes_no_city_level_search(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scout_agent.tools import jobs_api
+
+    monkeypatch.setattr(jobs_api, "JOBS_PROVIDER", "auto")
+    monkeypatch.setattr(jobs_api, "ADZUNA_APP_ID", "id")
+    monkeypatch.setattr(jobs_api, "ADZUNA_APP_KEY", "key")
+
+    assert jobs_api.location_to_country("Barcelona, Spain") == ""
+    prov = jobs_api.get_jobs_provider(country_code="es", location="Barcelona, Spain")
+    assert isinstance(prov, JobicyProvider)
+
+    class FakeToolLLM:
+        def bind_tools(self, tools):
+            return self
+
+        def invoke(self, messages):
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {"id": "1", "name": "search_jobs", "args": {"title": "Data Analyst", "location": "Barcelona, Spain", "country_code": "es"}}
+                ],
+            )
+
+    with patch.object(
+        JobicyProvider,
+        "search",
+        return_value=[
+            JobPosting(id="1", title="Data Analyst", company="Co", location="Spain", description="Based in Barcelona.")
+        ],
+    ):
+        out = fetch_postings(
+            {
+                "search_plan": SearchPlan(title_variants=["Data Analyst"], location="Barcelona, Spain"),
+                "country_code": "es",
+                "postings": [],
+            },
+            llm=FakeToolLLM(),
+        )
+
+    assert any("City-level search isn't available" in n for n in out["run_notes"])
+
+
+def test_title_relevance_filter_keeps_business_data_analyst_and_drops_unrelated() -> None:
+    class FakeToolLLM:
+        def bind_tools(self, tools):
+            return self
+
+        def invoke(self, messages):
+            return AIMessage(
+                content="",
+                tool_calls=[{"id": "1", "name": "search_jobs", "args": {"title": "Data Analyst", "location": "Remote"}}],
+            )
+
+    with patch.object(
+        JobicyProvider,
+        "search",
+        return_value=[
+            JobPosting(id="1", title="Business Data Analyst", company="Co A", location="Remote", description="SQL"),
+            JobPosting(id="2", title="Senior Platform Engineer (Ubuntu)", company="Co B", location="Remote", description="Linux"),
+        ],
+    ):
+        out = fetch_postings(
+            {
+                "role": "Data Analyst",
+                "location": "Remote",
+                "search_plan": SearchPlan(title_variants=["Data Analyst"], location="Remote"),
+                "postings": [],
+            },
+            llm=FakeToolLLM(),
+        )
+
+    assert [p.title for p in out["postings"]] == ["Business Data Analyst"]
+    assert any(
+        "Relevance filter kept 1 of 2 postings" in n and "Senior Platform Engineer (Ubuntu)" in n
+        for n in out["run_notes"]
+    )

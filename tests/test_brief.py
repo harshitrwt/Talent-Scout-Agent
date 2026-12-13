@@ -131,7 +131,7 @@ def test_write_brief_retries_once_then_falls_back_on_error(local_tmp_path: Path)
     assert llm.calls == 2
     brief: MarketBrief = out["brief"]
     assert brief.hiring_outlook.label == "Hard to fill"
-    assert "thin" in brief.hiring_outlook.reason.lower()
+    assert "directional and not evidence of talent scarcity" in brief.hiring_outlook.reason
     assert any("Fallback brief used" in a for a in brief.run_notes.assumptions)
     assert (local_tmp_path / "niche_role_small_town.json").exists()
     assert (local_tmp_path / "niche_role_small_town.md").exists()
@@ -309,3 +309,46 @@ def test_skill_insight_uses_smallest_verified_count_not_total_postings(local_tmp
     ins = out["brief"].insights[0]
     assert ins.posting_count == 4
     assert ins.confidence == "Low"
+
+
+def test_thin_data_overrides_llm_outlook_reason_with_fixed_sentence(local_tmp_path: Path) -> None:
+    class CustomReasonLLM:
+        def with_structured_output(self, schema):
+            return self
+
+        def invoke(self, messages):
+            return MarketBrief(
+                summary="Small sample.",
+                insights=[Insight(finding="Python appears in 6 postings.", confidence="Low", posting_count=6)],
+                recommendations=Recommendations(
+                    suggested_title="Data Analyst",
+                    salary_band="USD 100,000",
+                    top_skills=["Python"],
+                ),
+                hiring_outlook=HiringOutlook(
+                    label="Hard to fill",
+                    reason="Severe talent shortage across the entire region!",
+                ),
+                run_notes=RunNotes(postings_analysed=6),
+            )
+
+    out = write_brief(
+        {
+            "role": "Data Analyst",
+            "location": "Austin, TX",
+            "requested_location_matches": 6,
+            "postings": _postings(6),
+            "aggregated_metrics": {
+                "demand": {"total_postings": 6, "posted_last_30d": 6},
+                "salary": {},
+                "top_skills": [{"skill": "Python", "posting_count": 6}],
+            },
+            "run_notes": [],
+        },
+        llm=CustomReasonLLM(),
+        output_dir=local_tmp_path,
+    )
+    assert (
+        out["brief"].hiring_outlook.reason
+        == "Only 6 of 6 postings matched Austin, TX; limited local data, so this is directional and not evidence of talent scarcity."
+    )
