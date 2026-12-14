@@ -230,7 +230,7 @@ def test_scenario_2_remote_usa_uses_jobicy_only_and_no_in_usa_claim(
     assert res["api_calls_made"] == 0
     assert "remote/global" in res["brief_markdown"].splitlines()[0].lower()
     assert "in the usa" not in brief.summary.lower()
-    assert "remote/global" in brief.summary.lower()
+    assert "remote postings" in brief.summary.lower()
     _assert_all_numbers_in_metrics(brief, res["aggregated_metrics"], len(res["postings"]))
 
 

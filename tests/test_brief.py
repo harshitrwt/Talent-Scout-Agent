@@ -352,3 +352,57 @@ def test_thin_data_overrides_llm_outlook_reason_with_fixed_sentence(local_tmp_pa
         out["brief"].hiring_outlook.reason
         == "Only 6 of 6 postings matched Austin, TX; limited local data, so this is directional and not evidence of talent scarcity."
     )
+
+
+def test_remote_request_never_broadened_global_and_single_posting_salary_band(local_tmp_path: Path) -> None:
+    from scout_agent.nodes.brief import _format_salary_band
+
+    assert (
+        _format_salary_band({"currency": "USD", "period": "annual", "sample_count": 1, "median": 105000, "p25": 105000, "p75": 105000})
+        == "USD 105,000 (single posting)"
+    )
+
+    class RemoteLLM:
+        def with_structured_output(self, schema):
+            return self
+
+        def invoke(self, messages):
+            return MarketBrief(
+                summary="There are 5 Data Analyst openings in the USA.",
+                insights=[Insight(finding="SQL appears in 5 postings.", confidence="Low", posting_count=5)],
+                recommendations=Recommendations(suggested_title="Data Analyst", salary_band="ignored", top_skills=[]),
+                hiring_outlook=HiringOutlook(label="Hard to fill", reason="ignored"),
+                run_notes=RunNotes(
+                    postings_analysed=5,
+                    assumptions=["LLM invented assumption that must be dropped"],
+                ),
+            )
+
+    out = write_brief(
+        {
+            "role": "Data Analyst",
+            "location": "Remote, USA",
+            "location_scope": "broadened_global",
+            "requested_location_matches": 0,
+            "postings": _postings(5),
+            "aggregated_metrics": {
+                "demand": {"total_postings": 5, "posted_last_30d": 5, "share_last_7d_pct": 40.0},
+                "salary": {"currency": "USD", "period": "annual", "disclosure_rate_pct": 20.0, "sample_count": 1, "median": 105000, "p25": 105000, "p75": 105000},
+                "top_skills": [{"skill": "SQL", "posting_count": 5}],
+            },
+            "run_notes": ["Excluded 1 salary outlier(s)."],
+        },
+        llm=RemoteLLM(),
+        output_dir=local_tmp_path,
+    )
+    brief: MarketBrief = out["brief"]
+    assert out["brief_markdown"].splitlines()[0] == "# Talent Market Brief: Data Analyst — Remote, USA (remote/global)"
+    assert "Only 0 of 5" not in brief.summary
+    assert brief.summary == (
+        "Analysed 5 remote postings for Data Analyst. Pay is disclosed in 20.0% of postings (USD 105,000 (single posting))."
+    )
+    assert brief.hiring_outlook.reason == (
+        "5 remote postings (40.0% in the last 7 days, 20.0% pay disclosure); "
+        "fewer than 15, so this is directional and not evidence of talent scarcity."
+    )
+    assert brief.run_notes.assumptions == ["Excluded 1 salary outlier(s)."]

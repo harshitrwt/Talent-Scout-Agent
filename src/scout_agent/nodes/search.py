@@ -604,11 +604,17 @@ def broaden_search(state: ScoutState, llm: Any = None) -> dict[str, Any]:
             broadening_note="Fallback broadening: added title variants, dropped location filter, and widened date range.",
         )
 
-    requested_location = str(state.get("location") or "")
+    requested_location = str(state.get("location") or prev_plan.location or "")
     metro_target = _expand_to_metro(prev_plan.location)
 
     # Metro-expansion step before dropping location entirely
-    if next_retry == 1 and metro_target and _is_specific_location(prev_plan.location):
+    req_low = requested_location.strip().lower()
+    is_remote_req = "remote" in req_low or req_low in ("anywhere", "global", "worldwide")
+    if is_remote_req:
+        location_scope = "requested"
+        scope_label = ""
+        level_note = "Remote/global request; keeping location_scope='requested'."
+    elif next_retry == 1 and metro_target and _is_specific_location(prev_plan.location):
         relaxed_plan = SearchPlan(
             title_variants=relaxed_plan.title_variants,
             location=metro_target,

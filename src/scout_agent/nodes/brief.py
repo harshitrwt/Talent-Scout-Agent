@@ -99,14 +99,20 @@ def _build_outlook_reason(
     """Generate hiring_outlook.reason deterministically from computed metrics."""
     if total_postings == 0:
         return "No postings could be retrieved, so this is not evidence of scarce talent."
-    if total_postings < MIN_POSTINGS or matched_count < MIN_POSTINGS:
+    share_7d = demand.get("share_last_7d_pct", 0.0)
+    disclosure = salary.get("disclosure_rate_pct", 0.0)
+    if _is_remote_location(location):
+        if total_postings < MIN_POSTINGS:
+            return (
+                f"{total_postings} remote postings ({share_7d}% in the last 7 days, {disclosure}% pay disclosure); "
+                f"fewer than {MIN_POSTINGS}, so this is directional and not evidence of talent scarcity."
+            )
+    elif total_postings < MIN_POSTINGS or matched_count < MIN_POSTINGS:
         return (
             f"Only {matched_count} of {total_postings} postings matched {location}; "
             "limited local data, so this is directional and not evidence of talent scarcity."
         )
-    share_7d = demand.get("share_last_7d_pct", 0.0)
-    disclosure = salary.get("disclosure_rate_pct", 0.0)
-    if location_scope == "broadened_global":
+    if location_scope == "broadened_global" and not _is_remote_location(location):
         return (
             f"Scope broadened to {scope_label} ({matched_count} of {total_postings} postings matched {location}); "
             f"{share_7d}% posted in the last 7 days and {disclosure}% disclose pay."
@@ -136,7 +142,7 @@ def _templated_summary(
     disclosure = salary.get("disclosure_rate_pct", 0.0)
     if _is_remote_location(location):
         return (
-            f"Analysed {total_postings} remote/global postings for {role}. "
+            f"Analysed {total_postings} remote postings for {role}. "
             f"Pay is disclosed in {disclosure}% of postings ({band})."
         )
     if location_scope == "broadened_global":
@@ -162,11 +168,11 @@ def format_brief_heading(
     clean_loc = location.strip()
     if clean_role or clean_loc:
         heading += f": {clean_role} — {clean_loc}".strip(" —")
-    if location_scope == "broadened_global":
+    if _is_remote_location(clean_loc):
+        heading += " (remote/global)"
+    elif location_scope == "broadened_global":
         label = scope_label or "global/remote"
         heading += f" (broadened: {label} results)"
-    elif _is_remote_location(clean_loc):
-        heading += " (remote/global)"
     return heading
 def _format_salary_band(salary: dict[str, Any]) -> str:
     """Build recommendations.salary_band deterministically from computed salary stats."""
@@ -178,13 +184,26 @@ def _format_salary_band(salary: dict[str, Any]) -> str:
     period = salary.get("period") or "annual"
     currency = salary.get("currency")
     sample_count = int(salary.get("sample_count", 0))
-    if not currency or str(currency).lower() == "unspecified":
-        band = f"{p25:,.0f}–{p75:,.0f} (median {median:,.0f}, {period}; currency not stated by source)"
+    has_currency = bool(currency and str(currency).lower() != "unspecified")
+
+    if sample_count == 1 or p25 == p75:
+        base = f"{currency} {median:,.0f}" if has_currency else f"{median:,.0f}"
+        if sample_count == 1:
+            return (
+                f"{base} (single posting)"
+                if has_currency
+                else f"{base} (single posting; currency not stated by source)"
+            )
+        suffix = f" ({period})" if has_currency else f" ({period}; currency not stated by source)"
+        band = f"{base}{suffix}"
     else:
-        band = f"{currency} {p25:,.0f}–{p75:,.0f} (median {median:,.0f}, {period})"
+        if not has_currency:
+            band = f"{p25:,.0f}–{p75:,.0f} (median {median:,.0f}, {period}; currency not stated by source)"
+        else:
+            band = f"{currency} {p25:,.0f}–{p75:,.0f} (median {median:,.0f}, {period})"
+
     if 0 < sample_count < 5:
-        unit = "posting" if sample_count == 1 else "postings"
-        band += f" — based on {sample_count} {unit}"
+        band += f" — based on {sample_count} postings"
     return band
 
 
@@ -348,7 +367,13 @@ def _enforce_brief_invariants(
     state_assumptions = [
         note
         for note in state.get("run_notes", [])
-        if note.startswith("Assumption:") or "Thin data" in note or "concentration caveat" in note.lower()
+        if note.startswith("Assumption:")
+        or note.startswith("Excluded ")
+        or "Thin data" in note
+        or "concentration caveat" in note.lower()
+        or "No valid salary data" in note
+        or "City-level search isn't available" in note
+        or "Jobicy is remote-focused" in note
     ]
     if conc_warning:
         state_assumptions.append(conc_warning)
@@ -357,10 +382,11 @@ def _enforce_brief_invariants(
         t = text.strip()
         return t[len("Assumption:"):].strip() if t.lower().startswith("assumption:") else t
 
+    # Drop any LLM-written assumptions; keep only code-generated notes from state/extra_assumptions.
     merged_assumptions = list(
         dict.fromkeys(
             _clean_assumption(a)
-            for a in [*brief.run_notes.assumptions, *state_assumptions, *extra_assumptions]
+            for a in [*state_assumptions, *extra_assumptions]
             if _clean_assumption(a)
         )
     )
@@ -402,7 +428,7 @@ def _enforce_brief_invariants(
             location_scope,
             scope_label,
         )
-    elif location_scope == "broadened_global":
+    elif location_scope == "broadened_global" and not _is_remote_location(location):
         prefix = f"Only {matched_count} of {total_postings} postings matched {location}; the rest are {scope_label} roles."
         if not summary.startswith(prefix):
             summary = f"{prefix} {summary}"
